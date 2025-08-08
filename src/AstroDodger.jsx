@@ -310,7 +310,7 @@ function Game() {
           <div className="p-3 rounded-2xl bg-white/5 border border-white/10 text-sm">Controls: Arrow keys to move/dash, P to pause. On mobile, use the on‑screen buttons.</div>
         </div>
 
-        <footer className="mt-6 text-center text-xs text-slate-400">Made with ❤️, Canvas, and WebAudio · Offline mode</footer>
+        <footer className="mt-6 text-center text-xs text-slate-400">Made with ❤️</footer>
       </div>
     </div>
   );
