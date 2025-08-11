@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useMemo } from "react";
 
 // Astro Dodger — solo arcade web app with graphics & sound
-// Controls: ⬅️ ➡️ move, ⬆️ dash, P pause. Mobile: on‑screen buttons.
+// Controls: ⬅️ ➡️ move, ⬆️ dash, Space shoot, P pause. Mobile: on‑screen buttons.
 // Notes:
 //  • No wallet/web3 dependencies.
 //  • Scoring & Best persist (localStorage). Live HUD draws from authoritative state.
@@ -43,16 +43,17 @@ function Game() {
   const [width, setWidth] = useState(800);
   const [height, setHeight] = useState(500);
   const [testResults, setTestResults] = useState([]);
-  const keys = useRef({ left: false, right: false, up: false });
+  const keys = useRef({ left: false, right: false, up: false, shoot: false });
   const audioCtxRef = useRef(null);
   const rafRef = useRef(0);
 
   // Authoritative state
   const stateRef = useRef({
     t: 0,
-    player: { x: 400, y: 430, vx: 0, dash: 0, inv: 0 },
+    player: { x: 400, y: 430, vx: 0, dash: 0, inv: 0, shot: 0 },
     meteors: [],
     orbs: [],
+    bullets: [],
     parts: [],
     difficulty: 1,
     lastSpawn: 0,
@@ -100,14 +101,16 @@ function Game() {
     const down = (e) => {
       if (["ArrowLeft","a","A"].includes(e.key)) keys.current.left = true;
       if (["ArrowRight","d","D"].includes(e.key)) keys.current.right = true;
-      if (["ArrowUp","w","W"," "].includes(e.key)) keys.current.up = true;
+      if (["ArrowUp","w","W"].includes(e.key)) keys.current.up = true;
+      if (e.key === " ") keys.current.shoot = true;
       if (e.key === "p" || e.key === "P") togglePause();
       if ((e.key === "Enter" || e.key === " ") && gameOver) start();
     };
     const up = (e) => {
       if (["ArrowLeft","a","A"].includes(e.key)) keys.current.left = false;
       if (["ArrowRight","d","D"].includes(e.key)) keys.current.right = false;
-      if (["ArrowUp","w","W"," "].includes(e.key)) keys.current.up = false;
+      if (["ArrowUp","w","W"].includes(e.key)) keys.current.up = false;
+      if (e.key === " ") keys.current.shoot = false;
     };
     window.addEventListener("keydown", down); window.addEventListener("keyup", up);
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
@@ -117,7 +120,7 @@ function Game() {
   const start = () => {
     const best = Number(localStorage.getItem("astro-high") || 0);
     setScore(0); setHigh(best); setGameOver(false); setPaused(false); setRunning(true);
-    stateRef.current = { t: 0, player: { x: width/2, y: height - 70, vx: 0, dash: 0, inv: 0 }, meteors: [], orbs: [], parts: [], difficulty: 1, lastSpawn: 0, score: 0, best };
+    stateRef.current = { t: 0, player: { x: width/2, y: height - 70, vx: 0, dash: 0, inv: 0, shot: 0 }, meteors: [], orbs: [], bullets: [], parts: [], difficulty: 1, lastSpawn: 0, score: 0, best };
     playSeq(melody.start, 0.06, 0.08, "triangle", 0.05);
   };
   const togglePause = () => { if (!running || gameOver) return; setPaused(p => !p); };
@@ -152,18 +155,31 @@ function Game() {
     // Input & player
     const speed = 280; if (keys.current.left) s.player.vx = -speed; else if (keys.current.right) s.player.vx = speed; else s.player.vx *= 0.86;
     if (keys.current.up && s.player.dash <= 0) { s.player.dash = 0.22; beep(880, 0.06, "square", 0.05); }
+    if (keys.current.shoot && s.player.shot <= 0) { s.bullets.push({ x: s.player.x, y: s.player.y - 20, vy: -420 }); s.player.shot = 0.25; beep(720, 0.05, "square", 0.04); }
     s.player.x += (s.player.vx + (s.player.dash>0 ? Math.sign(s.player.vx || 1)*220 : 0)) * dt;
     s.player.x = clamp(s.player.x, 24, width - 24);
-    if (s.player.dash>0) s.player.dash -= dt; if (s.player.inv>0) s.player.inv -= dt;
+    if (s.player.dash>0) s.player.dash -= dt; if (s.player.inv>0) s.player.inv -= dt; if (s.player.shot>0) s.player.shot -= dt;
 
     // Spawns & updates
     spawn();
     s.meteors.forEach(m => { m.vy += 8*dt; m.x += m.vx*dt; m.y += m.vy*dt; m.rot += m.spin*dt; }); s.meteors = s.meteors.filter(m => m.y - m.r < height + 60);
     s.orbs.forEach(o => { o.t += dt; o.y += o.vy*dt; }); s.orbs = s.orbs.filter(o => o.y - o.r < height + 20);
+    s.bullets.forEach(b => { b.y += b.vy*dt; }); s.bullets = s.bullets.filter(b => b.y > -20);
     s.parts.forEach(p => { p.t += dt; p.x += p.vx*dt; p.y += p.vy*dt; p.vy += 300*dt; }); s.parts = s.parts.filter(p => p.t < p.life);
 
     // Collisions (direct only)
     const px = s.player.x, py = s.player.y;
+    for (let i = s.bullets.length-1; i>=0; i--) {
+      const b = s.bullets[i];
+      for (let j = s.meteors.length-1; j>=0; j--) {
+        const m = s.meteors[j];
+        if (circleHit(b.x,b.y,4, m.x,m.y,m.r)) {
+          s.bullets.splice(i,1); s.meteors.splice(j,1);
+          explode(m.x,m.y,"#ffbb88"); playSeq(melody.hit,0.03,0.05,"square",0.05); s.score += 20 + Math.floor(5*s.difficulty);
+          break;
+        }
+      }
+    }
     for (let i = s.meteors.length-1; i>=0; i--) { const m = s.meteors[i]; if (circleHit(m.x,m.y,m.r, px,py,16)) { explode(px,py,"#ff7766"); playSeq(melody.hit,0.04,0.06,"sawtooth",0.05); gameOverNow(); return; } }
     for (let i = s.orbs.length-1; i>=0; i--) { const o = s.orbs[i]; if (circleHit(o.x,o.y,o.r, px,py,16)) { s.orbs.splice(i,1); explode(o.x,o.y,"#66eeff"); playSeq(melody.collect,0.03,0.05,"triangle",0.04); s.score += 50 + Math.floor(10*s.difficulty); } }
 
@@ -188,6 +204,8 @@ function Game() {
     s.orbs.forEach(o => { ctx.beginPath(); const r = o.r + Math.sin(o.t*8)*1.5; const grad = ctx.createRadialGradient(o.x,o.y,1,o.x,o.y,r+4); grad.addColorStop(0,"#aaffff"); grad.addColorStop(1,"#116699"); ctx.fillStyle = grad; ctx.arc(o.x,o.y,r,0,Math.PI*2); ctx.fill(); });
     // Meteors
     s.meteors.forEach(m => { ctx.save(); ctx.translate(m.x,m.y); ctx.rotate(m.rot); const rg = ctx.createRadialGradient(0,0,2,0,0,m.r); rg.addColorStop(0,"#ffcc88"); rg.addColorStop(1,"#a34b22"); ctx.fillStyle = rg; ctx.beginPath(); ctx.moveTo(m.r,0); for (let a=0;a<Math.PI*2;a+=Math.PI/6){ const rr = m.r*(0.8+Math.random()*0.25); ctx.lineTo(Math.cos(a)*rr, Math.sin(a)*rr);} ctx.closePath(); ctx.fill(); ctx.restore(); });
+    // Bullets
+    s.bullets.forEach(b => { ctx.fillStyle = "#ffeaa0"; ctx.beginPath(); ctx.arc(b.x, b.y, 4, 0, Math.PI*2); ctx.fill(); });
     // Player
     const p = s.player; ctx.save(); ctx.translate(p.x,p.y); const glow = ctx.createRadialGradient(0,0,4,0,0,24); glow.addColorStop(0,p.inv>0?"#ffaaaa":"#88e0ff"); glow.addColorStop(1,"rgba(0,0,0,0)"); ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(0,0,22,0,Math.PI*2); ctx.fill(); ctx.beginPath(); ctx.fillStyle = p.inv>0?"#ffd1d1":"#c7f1ff"; ctx.moveTo(0,-18); ctx.lineTo(16,16); ctx.lineTo(-16,16); ctx.closePath(); ctx.fill(); ctx.beginPath(); ctx.fillStyle = p.dash>0?"#ffe066":"#66c2ff"; ctx.moveTo(-8,16); ctx.lineTo(0,24+Math.random()*6); ctx.lineTo(8,16); ctx.fill(); ctx.restore();
     // Particles
@@ -199,7 +217,7 @@ function Game() {
     ctx.fillText(`Best: ${Math.max(s.best, s.score)}`, 16, 48);
 
     if (!running) {
-      ctx.save(); ctx.fillStyle = "rgba(6,10,20,0.7)"; ctx.fillRect(0,0,width,height); ctx.fillStyle = "#e8f0ff"; ctx.textAlign = "center"; ctx.font = "800 40px ui-sans-serif, system-ui"; ctx.fillText("ASTRO DODGER", width/2, height/2 - 40); ctx.font = "500 18px ui-sans-serif, system-ui"; ctx.fillText("⬅️ ➡️ move   ⬆️ dash   P pause", width/2, height/2 + 5); ctx.fillText("Collect cyan orbs • Avoid meteors", width/2, height/2 + 32); ctx.font = "700 20px ui-sans-serif, system-ui"; ctx.fillText("Press Enter or Tap START", width/2, height/2 + 70); ctx.restore();
+      ctx.save(); ctx.fillStyle = "rgba(6,10,20,0.7)"; ctx.fillRect(0,0,width,height); ctx.fillStyle = "#e8f0ff"; ctx.textAlign = "center"; ctx.font = "800 40px ui-sans-serif, system-ui"; ctx.fillText("ASTRO DODGER", width/2, height/2 - 40); ctx.font = "500 18px ui-sans-serif, system-ui"; ctx.fillText("⬅️ ➡️ move   ⬆️ dash   Space shoot   P pause", width/2, height/2 + 5); ctx.fillText("Collect cyan orbs • Shoot meteors", width/2, height/2 + 32); ctx.font = "700 20px ui-sans-serif, system-ui"; ctx.fillText("Press Enter or Tap START", width/2, height/2 + 70); ctx.restore();
     }
     if (paused) { ctx.save(); ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(0,0,width,height); ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.font = "800 34px ui-sans-serif, system-ui"; ctx.fillText("PAUSED", width/2, height/2); ctx.restore(); }
     if (gameOver) { ctx.save(); ctx.fillStyle = "rgba(6,10,20,0.65)"; ctx.fillRect(0,0,width,height); ctx.fillStyle = "#ffe7e7"; ctx.textAlign = "center"; ctx.font = "800 40px ui-sans-serif, system-ui"; ctx.fillText("GAME OVER", width/2, height/2 - 20); ctx.font = "600 20px ui-sans-serif, system-ui"; ctx.fillText(`Final Score: ${s.score}`, width/2, height/2 + 12); ctx.fillText(`Best: ${Math.max(s.best, s.score)}`, width/2, height/2 + 38); ctx.font = "700 18px ui-sans-serif, system-ui"; ctx.fillText("Press Enter or Tap RESTART", width/2, height/2 + 70); ctx.restore(); }
@@ -218,7 +236,11 @@ function Game() {
         "grid place-items-center",
         "backdrop-blur bg-white/10 hover:bg-white/15 active:bg-white/20",
         "border border-white/20 shadow-xl",
-        variant === "dash" ? "ring-2 ring-cyan-300/50 shadow-cyan-500/20" : "ring-1 ring-white/10",
+        variant === "dash"
+          ? "ring-2 ring-cyan-300/50 shadow-cyan-500/20"
+          : variant === "shoot"
+          ? "ring-2 ring-pink-300/50 shadow-pink-500/20"
+          : "ring-1 ring-white/10",
         "transition-transform duration-100 active:scale-95",
       ].join(" ")}
     >
@@ -240,6 +262,12 @@ function Game() {
     <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2" className="text-cyan-200">
       <path d="M4 12h16" strokeLinecap="round" />
       <path d="M12 4v4M12 16v4" opacity=".35" />
+    </svg>
+  );
+  const IconShoot = () => (
+    <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2" className="text-pink-200">
+      <path d="M12 5v14" strokeLinecap="round" />
+      <path d="M5 12h14" strokeLinecap="round" />
     </svg>
   );
 
@@ -278,7 +306,13 @@ function Game() {
               </ControlButton>
             </div>
           </div>
-          <div className="absolute bottom-3 right-3">
+          <div className="absolute bottom-3 right-3 flex flex-col gap-3">
+            <div className="px-3 py-2 rounded-2xl border border-pink-300/20 bg-pink-500/10 backdrop-blur-md shadow-2xl">
+              <ControlButton aria="Shoot" variant="shoot" onDown={() => (keys.current.shoot = true)} onUp={() => (keys.current.shoot = false)}>
+                <IconShoot />
+              </ControlButton>
+              <div className="mt-1 text-center text-[10px] uppercase tracking-wide text-pink-200/80">Shoot</div>
+            </div>
             <div className="px-3 py-2 rounded-2xl border border-cyan-300/20 bg-cyan-500/10 backdrop-blur-md shadow-2xl">
               <ControlButton aria="Dash" variant="dash" onDown={() => (keys.current.up = true)} onUp={() => (keys.current.up = false)}>
                 <IconDash />
@@ -307,7 +341,7 @@ function Game() {
             <div className="text-sm">Best</div>
             <div className="text-2xl font-extrabold">{high}</div>
           </div>
-          <div className="p-3 rounded-2xl bg-white/5 border border-white/10 text-sm">Controls: Arrow keys to move/dash, P to pause. On mobile, use the on‑screen buttons.</div>
+          <div className="p-3 rounded-2xl bg-white/5 border border-white/10 text-sm">Controls: Arrow keys to move/dash, Space to shoot, P to pause. On mobile, use the on‑screen buttons.</div>
         </div>
 
         <footer className="mt-6 text-center text-xs text-slate-400">Made with ❤️</footer>
