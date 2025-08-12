@@ -104,7 +104,7 @@ function Game() {
       if (["ArrowUp","w","W"].includes(e.key)) keys.current.up = true;
       if (e.key === " ") keys.current.shoot = true;
       if (e.key === "p" || e.key === "P") togglePause();
-      if ((e.key === "Enter" || e.key === " ") && gameOver) start();
+      if (e.key === "Enter" && gameOver) start();
     };
     const up = (e) => {
       if (["ArrowLeft","a","A"].includes(e.key)) keys.current.left = false;
