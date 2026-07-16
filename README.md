@@ -1,14 +1,17 @@
 # Astro Dodger
 
-A fast, browser-based 3D arcade game built with React, Three.js, WebGL, Web Audio, and Tailwind CSS. Dodge falling meteors, collect cyan orbs, and shoot obstacles while the game steadily speeds up.
+A fast, browser-based 3D arcade game built with React, Three.js, WebGL, and Web Audio. Thread a salvage craft through falling debris, graze danger to build a score chain, and spend limited boosts and charged shots as the corridor accelerates.
 
 ![Astro Dodger start screen](docs/screenshots/start-screen.png)
 
 ## Features
 
 - Responsive perspective WebGL gameplay for desktop and mobile
-- Keyboard and on-screen touch controls
-- Meteor shooting, collectible orbs, shield power-ups, particle effects, and synthesized sound
+- Matching keyboard and on-screen touch controls, designed for portrait and landscape play
+- Automatic primary fire plus a hold-and-release piercing overcharge shot
+- Two rechargeable directional boosts with brief contact protection
+- Graze, kill, and orb chains that raise the live score multiplier
+- Collectible orbs, shield power-ups, layered 3D combat effects, and synthesized sound
 - Escalating waves with faster comet enemies and a locally persisted best score
 - Device-aware controls, safe-area support, automatic background pausing, and remembered sound settings
 - No accounts, tracking, backend, or external APIs
@@ -18,14 +21,15 @@ A fast, browser-based 3D arcade game built with React, Three.js, WebGL, Web Audi
 | Action | Keyboard | Touch |
 | --- | --- | --- |
 | Move | Left/Right arrows or `A`/`D` | Left/right buttons |
-| Dash | Up arrow or `W` | Dash button |
-| Shoot | Space | Shoot button |
+| Boost | Up arrow or `W` while moving | Boost button |
+| Primary fire | Automatic | Automatic |
+| Piercing shot | Hold and release `Space` | Hold and release Charge |
 | Pause/resume | `P` | Pause/resume button |
 | Start/restart | Enter or page button | Start/restart button |
 
 ![Astro Dodger gameplay](docs/screenshots/gameplay.png)
 
-Collect cyan orbs for bonus points. Shooting meteors also awards points. A direct meteor collision ends the run; your best score remains in your browser's local storage.
+Fly close enough to a meteor without touching it to register a graze. Grazes, meteor breaks, and cyan orbs extend the salvage chain and raise its multiplier; the chain resets after a short quiet window. Each boost cell recharges independently, and a boost gives a brief phase window that can break a meteor on contact. Amber shield pickups grant longer contact protection. A direct unprotected collision ends the run, while the record remains in your browser's local storage.
 
 ## Run locally
 
@@ -73,7 +77,7 @@ The HTML coverage report is written to `coverage/index.html`. Pull requests and 
 ```text
 src/AstroDodger.jsx    Game state, input, audio, and interface
 src/threeRenderer.js   Three.js scene, models, lighting, and rendering
-src/gameLogic.js       Pure collision, scoring, and progression rules
+src/gameLogic.js       Pure collision, combat, scoring, and progression rules
 src/*.test.{js,jsx}    Unit, integration, bootstrap, and renderer tests
 src/App.jsx            Application component
 src/main.jsx           React entry point

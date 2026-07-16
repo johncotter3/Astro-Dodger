@@ -16,8 +16,10 @@ test('desktop flight flow renders, responds to controls, and persists preference
   expect(frame.brightnessRange).toBeGreaterThan(20);
   expect(errors).toEqual([]);
 
-  await page.getByRole('button', { name: 'Launch run' }).click();
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(page.getByLabel('Boost 2 of 2')).toBeVisible();
+  await expect(page.getByText('ARMED', { exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 
   await page.keyboard.press('p');
@@ -26,10 +28,17 @@ test('desktop flight flow renders, responds to controls, and persists preference
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
 
   await page.keyboard.down('ArrowRight');
+  await page.keyboard.press('w');
   await page.keyboard.down('Space');
-  await waitForAnimationFrames(page);
+  await page.waitForTimeout(320);
+  await expect(page.getByLabel('Boost 1 of 2')).toBeVisible();
+  const charge = Number(await page.getByRole('progressbar', { name: 'Overcharge weapon' }).getAttribute('aria-valuenow'));
+  expect(charge).toBeGreaterThan(0);
   await page.keyboard.up('Space');
   await page.keyboard.up('ArrowRight');
+  await waitForAnimationFrames(page);
+  const cooldown = Number(await page.getByRole('progressbar', { name: 'Overcharge weapon' }).getAttribute('aria-valuenow'));
+  expect(cooldown).toBeLessThan(100);
   await page.waitForTimeout(1_300);
   expect(errors).toEqual([]);
 

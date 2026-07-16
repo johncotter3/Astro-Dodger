@@ -40,6 +40,63 @@ function createShip() {
   const engineLight = new THREE.PointLight(PALETTE.orange, 2.4, 4);
   engineLight.position.set(0, 0.12, 0.9);
   group.add(engineLight);
+
+  const boostTrail = new THREE.Group();
+  const boostFlame = new THREE.Mesh(
+    new THREE.ConeGeometry(0.2, 1.9, 12, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: PALETTE.orange,
+      transparent: true,
+      opacity: 0.58,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  boostFlame.rotation.x = Math.PI / 2;
+  boostFlame.position.z = 1.62;
+  boostTrail.add(boostFlame);
+  const boostCore = new THREE.Mesh(
+    new THREE.ConeGeometry(0.095, 1.25, 10, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0xfff2bd,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  boostCore.rotation.x = Math.PI / 2;
+  boostCore.position.z = 1.25;
+  boostTrail.add(boostCore);
+  boostTrail.visible = false;
+  group.add(boostTrail);
+
+  const boostAura = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.78, 1),
+    new THREE.MeshBasicMaterial({
+      color: PALETTE.orange,
+      transparent: true,
+      opacity: 0.18,
+      wireframe: true,
+      depthWrite: false,
+    }),
+  );
+  boostAura.visible = false;
+  group.add(boostAura);
+
+  const chargeRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.72, 0.035, 8, 32),
+    new THREE.MeshBasicMaterial({
+      color: PALETTE.mint,
+      transparent: true,
+      opacity: 0.15,
+      depthWrite: false,
+    }),
+  );
+  chargeRing.rotation.x = Math.PI / 2;
+  chargeRing.visible = false;
+  group.add(chargeRing);
+
   const shield = new THREE.Mesh(
     new THREE.IcosahedronGeometry(0.92, 2),
     new THREE.MeshBasicMaterial({ color: PALETTE.mint, transparent: true, opacity: 0.2, wireframe: true }),
@@ -47,6 +104,10 @@ function createShip() {
   shield.visible = false;
   group.add(shield);
   group.userData.engine = engine;
+  group.userData.engineLight = engineLight;
+  group.userData.boostTrail = boostTrail;
+  group.userData.boostAura = boostAura;
+  group.userData.chargeRing = chargeRing;
   group.userData.shield = shield;
   return group;
 }
@@ -118,12 +179,42 @@ function createPowerUp() {
 }
 
 function createBullet() {
-  const mesh = new THREE.Mesh(
+  const group = new THREE.Group();
+  const core = new THREE.Mesh(
     new THREE.CapsuleGeometry(0.055, 0.48, 4, 8),
     new THREE.MeshBasicMaterial({ color: 0xfff2bd }),
   );
-  mesh.rotation.x = Math.PI / 2;
-  return mesh;
+  core.rotation.x = Math.PI / 2;
+  group.add(core);
+
+  const halo = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.11, 0.64, 4, 10),
+    new THREE.MeshBasicMaterial({
+      color: PALETTE.mint,
+      transparent: true,
+      opacity: 0.2,
+      depthWrite: false,
+    }),
+  );
+  halo.rotation.x = Math.PI / 2;
+  halo.visible = false;
+  group.add(halo);
+
+  const pierceRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.16, 0.025, 6, 18),
+    new THREE.MeshBasicMaterial({
+      color: PALETTE.amber,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+    }),
+  );
+  pierceRing.visible = false;
+  group.add(pierceRing);
+  group.userData.core = core;
+  group.userData.halo = halo;
+  group.userData.pierceRing = pierceRing;
+  return group;
 }
 
 function createParticle() {
@@ -230,6 +321,23 @@ export class AstroThreeRenderer {
     this.ship.rotation.z = THREE.MathUtils.clamp(-state.player.vx / 900, -0.35, 0.35);
     this.ship.rotation.x = state.player.dash > 0 ? -0.18 : 0;
     this.ship.userData.engine.scale.setScalar(state.player.dash > 0 ? 1.7 : 0.85 + Math.sin(state.t * 18) * 0.12);
+    this.ship.userData.engine.material.color.setHex(state.player.dash > 0 ? PALETTE.amber : PALETTE.orange);
+    this.ship.userData.engineLight.intensity = state.player.dash > 0 ? 5.5 : 2.4;
+    this.ship.userData.engineLight.distance = state.player.dash > 0 ? 7 : 4;
+    this.ship.userData.boostTrail.visible = state.player.dash > 0;
+    this.ship.userData.boostTrail.scale.set(
+      1 + Math.sin(state.t * 47) * 0.12,
+      1,
+      1.15 + Math.sin(state.t * 31) * 0.18,
+    );
+    this.ship.userData.boostAura.visible = state.player.boostInv > 0;
+    this.ship.userData.boostAura.material.opacity = 0.12 + THREE.MathUtils.clamp(state.player.boostInv, 0, 1) * 0.2;
+    this.ship.userData.boostAura.rotation.set(state.t * 1.7, -state.t * 2.3, state.t * 0.8);
+    const specialCharge = THREE.MathUtils.clamp(state.player.specialCharge, 0, 1);
+    this.ship.userData.chargeRing.visible = specialCharge > 0.01;
+    this.ship.userData.chargeRing.material.opacity = 0.15 + specialCharge * 0.65;
+    this.ship.userData.chargeRing.scale.setScalar(0.65 + specialCharge * 0.55);
+    this.ship.userData.chargeRing.rotation.z = -state.t * (1.5 + specialCharge * 3.5);
     this.ship.userData.shield.visible = state.player.inv > 0;
     this.ship.userData.shield.rotation.y = state.t * 0.8;
 
@@ -252,6 +360,15 @@ export class AstroThreeRenderer {
     this.sync(state.bullets, this.maps.bullets, createBullet, (object, item) => {
       const position = screenToWorld(item.x, item.y, this.width, this.height);
       object.position.set(position.x, 0.22, position.z);
+      const charge = THREE.MathUtils.clamp(item.charge, 0, 1);
+      object.scale.setScalar(item.charged ? 1.45 + charge * 0.75 : 1);
+      object.rotation.z = item.charged ? state.t * 5 : 0;
+      object.userData.core.material.color.setHex(item.charged ? PALETTE.mint : 0xfff2bd);
+      object.userData.halo.visible = item.charged;
+      object.userData.halo.material.opacity = 0.18 + charge * 0.4;
+      object.userData.pierceRing.visible = item.pierce > 1;
+      object.userData.pierceRing.scale.setScalar(1 + THREE.MathUtils.clamp(item.pierce, 0, 3) * 0.12);
+      object.userData.pierceRing.rotation.z = -state.t * 7;
     });
     this.sync(state.parts, this.maps.parts, createParticle, (object, item) => {
       const position = screenToWorld(item.x, item.y, this.width, this.height);

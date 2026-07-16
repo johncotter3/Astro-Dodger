@@ -26,14 +26,25 @@ vi.mock('three', async (importOriginal) => {
 function makeState() {
   return {
     t: 2,
-    player: { x: 400, y: 430, vx: 450, dash: 0.2, inv: 3 },
+    player: {
+      x: 400,
+      y: 430,
+      vx: 450,
+      dash: 0.2,
+      boostInv: 0.3,
+      inv: 3,
+      specialCharge: 0.8,
+    },
     meteors: [
       { kind: 'meteor', x: 120, y: 80, r: 19, rot: 0.6 },
       { kind: 'comet', x: 680, y: 140, r: 12, rot: 1.2 },
     ],
     orbs: [{ x: 220, y: 180, t: 0.5 }],
     powerUps: [{ x: 320, y: 240, t: 0.75 }],
-    bullets: [{ x: 420, y: 300 }],
+    bullets: [
+      { x: 420, y: 300, charged: false, charge: 0, pierce: 0 },
+      { x: 460, y: 280, charged: true, charge: 0.8, pierce: 2 },
+    ],
     parts: [{ x: 520, y: 360, t: 0.25, life: 1, color: '#66eeff' }],
     shake: 0.5,
   };
@@ -61,6 +72,10 @@ describe('AstroThreeRenderer', () => {
     expect(renderer.scene.fog).toBeInstanceOf(THREE.FogExp2);
     expect(renderer.scene.children).toContain(renderer.ship);
     expect(renderer.ship.userData.engine).toBeDefined();
+    expect(renderer.ship.userData.engineLight.intensity).toBe(2.4);
+    expect(renderer.ship.userData.boostTrail.visible).toBe(false);
+    expect(renderer.ship.userData.boostAura.visible).toBe(false);
+    expect(renderer.ship.userData.chargeRing.visible).toBe(false);
     expect(renderer.ship.userData.shield.visible).toBe(false);
 
     Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 0 });
@@ -94,7 +109,7 @@ describe('AstroThreeRenderer', () => {
     expect(renderer.maps.meteors).toHaveLength(2);
     expect(renderer.maps.orbs).toHaveLength(1);
     expect(renderer.maps.powerUps).toHaveLength(1);
-    expect(renderer.maps.bullets).toHaveLength(1);
+    expect(renderer.maps.bullets).toHaveLength(2);
     expect(renderer.maps.parts).toHaveLength(1);
 
     const playerWorld = screenToWorld(state.player.x, state.player.y, 800, 500);
@@ -104,16 +119,43 @@ describe('AstroThreeRenderer', () => {
     expect(renderer.ship.rotation.z).toBe(-0.35);
     expect(renderer.ship.rotation.x).toBe(-0.18);
     expect(renderer.ship.userData.engine.scale.x).toBe(1.7);
+    expect(renderer.ship.userData.engine.material.color.getHex()).toBe(0xffb000);
+    expect(renderer.ship.userData.engineLight.intensity).toBe(5.5);
+    expect(renderer.ship.userData.engineLight.distance).toBe(7);
+    expect(renderer.ship.userData.boostTrail.visible).toBe(true);
+    expect(renderer.ship.userData.boostTrail.scale.x).not.toBe(1);
+    expect(renderer.ship.userData.boostAura.visible).toBe(true);
+    expect(renderer.ship.userData.boostAura.material.opacity).toBeCloseTo(0.18);
+    expect(renderer.ship.userData.boostAura.rotation.x).toBeCloseTo(3.4);
+    expect(renderer.ship.userData.chargeRing.visible).toBe(true);
+    expect(renderer.ship.userData.chargeRing.material.opacity).toBeCloseTo(0.67);
+    expect(renderer.ship.userData.chargeRing.scale.x).toBeCloseTo(1.09);
+    expect(renderer.ship.userData.chargeRing.rotation.z).toBeCloseTo(-8.6);
     expect(renderer.ship.userData.shield.visible).toBe(true);
     expect(renderer.ship.userData.shield.rotation.y).toBe(1.6);
 
     const meteor = renderer.maps.meteors.get(state.meteors[0]);
     const comet = renderer.maps.meteors.get(state.meteors[1]);
+    const normalBullet = renderer.maps.bullets.get(state.bullets[0]);
+    const chargedBullet = renderer.maps.bullets.get(state.bullets[1]);
     const particle = renderer.maps.parts.get(state.parts[0]);
     expect(meteor.scale.x).toBe(1);
     expect(comet.children).toHaveLength(2);
     expect(particle.material.color.getHexString()).toBe('66eeff');
     expect(particle.material.opacity).toBe(0.75);
+    expect(normalBullet.scale.x).toBe(1);
+    expect(normalBullet.rotation.z).toBe(0);
+    expect(normalBullet.userData.core.material.color.getHex()).toBe(0xfff2bd);
+    expect(normalBullet.userData.halo.visible).toBe(false);
+    expect(normalBullet.userData.pierceRing.visible).toBe(false);
+    expect(chargedBullet.scale.x).toBeCloseTo(2.05);
+    expect(chargedBullet.rotation.z).toBe(10);
+    expect(chargedBullet.userData.core.material.color.getHex()).toBe(0xb7f7d1);
+    expect(chargedBullet.userData.halo.visible).toBe(true);
+    expect(chargedBullet.userData.halo.material.opacity).toBeCloseTo(0.5);
+    expect(chargedBullet.userData.pierceRing.visible).toBe(true);
+    expect(chargedBullet.userData.pierceRing.scale.x).toBeCloseTo(1.24);
+    expect(chargedBullet.userData.pierceRing.rotation.z).toBe(-14);
     expect(renderer.camera.position.x).not.toBe(0);
     expect(webglHarness.instances[0].render).toHaveBeenCalledWith(renderer.scene, renderer.camera);
 
@@ -122,7 +164,11 @@ describe('AstroThreeRenderer', () => {
     );
     state.player.vx = -450;
     state.player.dash = 0;
+    state.player.boostInv = -0.5;
     state.player.inv = 0;
+    state.player.specialCharge = -0.2;
+    state.bullets[1].charge = 2;
+    state.bullets[1].pierce = 7;
     state.shake = 0;
     renderer.render(state, 1024, 600);
 
@@ -132,7 +178,19 @@ describe('AstroThreeRenderer', () => {
     expect(renderer.ship.position.y).toBe(0);
     expect(renderer.ship.rotation.z).toBe(0.35);
     expect(renderer.ship.rotation.x).toBe(0);
+    expect(renderer.ship.userData.engine.material.color.getHex()).toBe(0xff5b2e);
+    expect(renderer.ship.userData.engineLight.intensity).toBe(2.4);
+    expect(renderer.ship.userData.engineLight.distance).toBe(4);
+    expect(renderer.ship.userData.boostTrail.visible).toBe(false);
+    expect(renderer.ship.userData.boostAura.visible).toBe(false);
+    expect(renderer.ship.userData.boostAura.material.opacity).toBe(0.12);
+    expect(renderer.ship.userData.chargeRing.visible).toBe(false);
+    expect(renderer.ship.userData.chargeRing.material.opacity).toBe(0.15);
+    expect(renderer.ship.userData.chargeRing.scale.x).toBe(0.65);
     expect(renderer.ship.userData.shield.visible).toBe(false);
+    expect(chargedBullet.scale.x).toBe(2.2);
+    expect(chargedBullet.userData.halo.material.opacity).toBeCloseTo(0.58);
+    expect(chargedBullet.userData.pierceRing.scale.x).toBeCloseTo(1.36);
     expect(renderer.camera.position.x).toBe(0);
     expect(renderer.camera.position.y).toBe(9.5);
 

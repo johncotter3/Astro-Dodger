@@ -38,6 +38,18 @@ body {
 button, canvas { -webkit-tap-highlight-color: transparent; }
 button { font: inherit; }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .flight-shell {
   position: relative;
   min-height: 100dvh;
@@ -151,6 +163,12 @@ button { font: inherit; }
 .utility-key { cursor: pointer; transition: color 120ms ease, border-color 120ms ease, transform 80ms ease; }
 .utility-key:hover { color: var(--bone); border-color: var(--muted); }
 .utility-key:active { transform: translateY(2px); }
+.utility-key:focus-visible,
+.launch-key:focus-visible,
+.control-key:focus-visible {
+  outline: 2px solid var(--ion);
+  outline-offset: 3px;
+}
 
 .instrument-frame {
   position: relative;
@@ -234,6 +252,91 @@ button { font: inherit; }
 .flight-hud span { color: var(--muted); font-size: 0.52rem; letter-spacing: 0.14em; text-transform: uppercase; }
 .flight-hud strong { color: var(--bone); font-size: clamp(0.8rem, 1.5vw, 1.05rem); font-variant-numeric: tabular-nums; letter-spacing: 0.08em; }
 .flight-hud__wave strong { color: var(--phosphor); }
+
+.combat-hud {
+  position: absolute;
+  z-index: 4;
+  right: 1rem;
+  bottom: 1rem;
+  left: 1rem;
+  display: grid;
+  grid-template-columns: minmax(118px, 150px) minmax(118px, 150px) 1fr minmax(118px, 150px) minmax(118px, 150px);
+  gap: 0.4rem;
+  pointer-events: none;
+  animation: telemetry-lock 700ms 580ms both;
+}
+
+.combat-readout {
+  min-width: 0;
+  min-height: 62px;
+  border-top: 1px solid rgba(137, 148, 137, 0.48);
+  border-left: 3px solid var(--edge);
+  background: linear-gradient(100deg, rgba(7, 11, 9, 0.9), rgba(7, 11, 9, 0.48));
+  padding: 0.42rem 0.5rem 0.35rem;
+  backdrop-filter: blur(7px);
+}
+
+.combat-readout:nth-child(3) { grid-column: 4; }
+.combat-readout:nth-child(4) { grid-column: 5; }
+.combat-readout > span,
+.combat-readout small {
+  display: block;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.44rem;
+  font-weight: 650;
+  letter-spacing: 0.11em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.combat-readout strong {
+  display: block;
+  margin-top: 0.12rem;
+  color: var(--bone);
+  font-family: "Big Shoulders Display", sans-serif;
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 850;
+  letter-spacing: 0.05em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.combat-readout small { margin-top: 0.28rem; color: rgba(137, 148, 137, 0.72); }
+.combat-readout--boost { position: relative; border-left-color: var(--amber); }
+.combat-readout--weapon { border-left-color: var(--ion); }
+.combat-readout--combo { border-left-color: var(--phosphor); }
+.combat-readout--shield.is-active { border-left-color: #b794f4; }
+.combat-readout--shield.is-active strong { color: #d9c5ff; text-shadow: 0 0 12px rgba(183, 148, 244, 0.45); }
+.combat-readout--weapon.is-charging strong { color: var(--ion); text-shadow: 0 0 12px rgba(91, 220, 255, 0.48); }
+.combat-readout--combo.is-active strong { color: var(--phosphor); text-shadow: 0 0 12px rgba(215, 255, 69, 0.35); }
+
+.boost-pips {
+  position: absolute;
+  top: 0.48rem;
+  right: 0.45rem;
+  display: flex;
+  gap: 0.2rem;
+}
+.boost-pips i {
+  width: 12px;
+  height: 4px;
+  border: 1px solid rgba(255, 181, 46, 0.42);
+  transform: skewX(-22deg);
+}
+.boost-pips i.is-active { background: var(--amber); box-shadow: 0 0 8px rgba(255, 181, 46, 0.5); }
+
+.combat-meter {
+  height: 2px;
+  margin-top: 0.42rem;
+  overflow: hidden;
+  background: rgba(137, 148, 137, 0.22);
+}
+.combat-meter i { display: block; height: 100%; background: currentColor; transition: width 80ms linear; }
+.combat-readout--boost .combat-meter { color: var(--amber); }
+.combat-readout--weapon .combat-meter { color: var(--ion); }
 
 .renderer-alert {
   position: absolute;
@@ -332,7 +435,19 @@ button { font: inherit; }
 .mission-overlay--pause h2 { color: var(--amber); }
 .mission-overlay--failure { box-shadow: inset 0 0 0 2px var(--danger); animation: failure-tear 420ms both; }
 .mission-overlay--failure h2 { color: var(--danger); }
-.run-summary { display: flex; gap: 1rem; margin: -0.5rem 0 1rem; color: var(--bone); font-size: 0.68rem; text-transform: uppercase; }
+.run-summary {
+  width: min(38rem, calc(100% - 1rem));
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1px;
+  margin: -0.5rem 0 1rem;
+  color: var(--bone);
+  background: rgba(52, 64, 57, 0.65);
+  text-transform: uppercase;
+}
+.run-summary span { min-width: 0; background: rgba(7, 11, 9, 0.9); padding: 0.45rem 0.55rem; }
+.run-summary small { margin: 0; color: var(--muted); font-size: 0.42rem; }
+.run-summary strong { display: block; margin-top: 0.12rem; font-size: 0.72rem; font-variant-numeric: tabular-nums; }
 
 .touch-deck {
   position: absolute;
@@ -362,6 +477,7 @@ button { font: inherit; }
 .control-key:active { transform: translateY(3px); background: var(--armor-hi); }
 .control-key--shoot { color: var(--phosphor); border-color: rgba(215,255,69,0.7); }
 .control-key--dash { color: var(--amber); border-color: rgba(255,181,46,0.65); }
+.control-key span { font-size: 0.42rem; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; }
 
 .telemetry-rail {
   display: grid;
@@ -405,6 +521,22 @@ button { font: inherit; }
   .instrument-frame { max-height: calc(100dvh - 7.8rem); min-height: 520px; }
   .frame-index { font-size: 0.42rem; }
   .flight-hud { top: 1.75rem; }
+  .combat-hud {
+    top: 4.35rem;
+    right: 0.65rem;
+    bottom: auto;
+    left: 0.65rem;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.2rem;
+  }
+  .combat-readout { min-height: 53px; padding: 0.35rem 0.35rem 0.3rem; }
+  .combat-readout:nth-child(3),
+  .combat-readout:nth-child(4) { grid-column: auto; }
+  .combat-readout > span { font-size: 0.36rem; letter-spacing: 0.07em; }
+  .combat-readout strong { font-size: 0.82rem; }
+  .combat-readout small { display: none; }
+  .boost-pips { top: 0.35rem; right: 0.3rem; }
+  .boost-pips i { width: 8px; }
   .mission-overlay { padding-bottom: 9rem; }
   .mission-overlay h2 { font-size: clamp(2.35rem, 13vw, 4.5rem); }
   .telemetry-rail { grid-template-columns: repeat(3, 1fr); }
@@ -412,6 +544,7 @@ button { font: inherit; }
   .telemetry-rail > div { min-height: 36px; padding: 0.35rem 0.35rem 0; }
   .telemetry-rail strong { font-size: 0.5rem; }
   .control-key { width: 64px; height: 64px; }
+  .run-summary { grid-template-columns: repeat(2, 1fr); max-width: 20rem; }
 }
 
 @media (max-height: 500px) and (orientation: landscape) {
@@ -428,6 +561,9 @@ button { font: inherit; }
   .mission-overlay h2 { max-width: 760px; margin-bottom: 0.7rem; font-size: clamp(2.5rem, 9vw, 4.5rem); }
   .mission-overlay small { margin-top: 0.35rem; }
   .boot-sequence { margin-bottom: 0.4rem; }
+  .combat-hud { top: auto; right: 10rem; bottom: 0.65rem; left: 10rem; }
+  .combat-readout { min-height: 48px; }
+  .run-summary { grid-template-columns: repeat(4, 1fr); max-width: 34rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
