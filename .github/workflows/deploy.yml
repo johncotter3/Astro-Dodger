@@ -1,0 +1,73 @@
+name: Deploy to johncotter.io
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: astro-dodger-production
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-west-1
+  AWS_ROLE_TO_ASSUME: arn:aws:iam::270519940616:role/AstroDodgerGitHubDeploy
+  S3_BUCKET: johncotter-io-site-270519940616
+  CLOUDFRONT_DISTRIBUTION_ID: E10EVBOMR6G5V0
+
+jobs:
+  test-and-deploy:
+    name: Test and deploy production
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Run tests
+        run: npm run test:all
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ env.AWS_ROLE_TO_ASSUME }}
+
+      - name: Deploy game
+        run: aws s3 sync dist/ "s3://${S3_BUCKET}/astro-dodger/" --delete --sse AES256
+
+      - name: Invalidate CloudFront
+        run: |
+          INVALIDATION_ID=$(aws cloudfront create-invalidation \
+            --distribution-id "${CLOUDFRONT_DISTRIBUTION_ID}" \
+            --paths "/astro-dodger" "/astro-dodger/*" \
+            --query "Invalidation.Id" \
+            --output text)
+          aws cloudfront wait invalidation-completed \
+            --distribution-id "${CLOUDFRONT_DISTRIBUTION_ID}" \
+            --id "${INVALIDATION_ID}"
+          echo "CloudFront invalidation ${INVALIDATION_ID} completed"
+
+      - name: Verify production
+        run: curl --fail --silent --show-error --retry 6 --retry-delay 10 https://johncotter.io/astro-dodger/ > /dev/null
