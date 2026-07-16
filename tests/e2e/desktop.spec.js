@@ -1,0 +1,42 @@
+import { expect, test } from '@playwright/test';
+import { captureRuntimeErrors, readWebGlSignal, waitForAnimationFrames } from './runtimeErrors.js';
+
+test('desktop flight flow renders, responds to controls, and persists preferences', async ({ page }) => {
+  const errors = captureRuntimeErrors(page);
+  await page.goto('/');
+
+  await expect(page).toHaveTitle(/Astro Dodger/);
+  await expect(page.getByRole('heading', { name: 'Astro Dodger' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('canvas')).toHaveJSProperty('width', 920);
+  await expect(page.locator('canvas')).toHaveJSProperty('height', 640);
+  const frame = await readWebGlSignal(page.locator('canvas'));
+  expect(frame.available).toBe(true);
+  expect(frame.opaqueSamples).toBeGreaterThan(1_000);
+  expect(frame.brightnessRange).toBeGreaterThan(20);
+  expect(errors).toEqual([]);
+
+  await page.getByRole('button', { name: 'Launch run' }).click();
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  expect(errors).toEqual([]);
+
+  await page.keyboard.press('p');
+  await expect(page.getByRole('heading', { name: 'Suspended' })).toBeVisible();
+  await page.keyboard.press('P');
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.down('Space');
+  await waitForAnimationFrames(page);
+  await page.keyboard.up('Space');
+  await page.keyboard.up('ArrowRight');
+  await page.waitForTimeout(1_300);
+  expect(errors).toEqual([]);
+
+  await page.getByRole('button', { name: 'Mute sound' }).click();
+  await expect(page.getByRole('button', { name: 'Turn sound on' })).toContainText('SND / OFF');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Turn sound on' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

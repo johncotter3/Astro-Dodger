@@ -1,15 +1,16 @@
 # Astro Dodger
 
-A fast, browser-based arcade game built with React, Canvas, Web Audio, and Tailwind CSS. Dodge falling meteors, collect cyan orbs, and shoot obstacles while the game steadily speeds up.
+A fast, browser-based 3D arcade game built with React, Three.js, WebGL, Web Audio, and Tailwind CSS. Dodge falling meteors, collect cyan orbs, and shoot obstacles while the game steadily speeds up.
 
 ![Astro Dodger start screen](docs/screenshots/start-screen.png)
 
 ## Features
 
-- Responsive canvas gameplay for desktop and mobile
+- Responsive perspective WebGL gameplay for desktop and mobile
 - Keyboard and on-screen touch controls
-- Meteor shooting, collectible orbs, particle effects, and synthesized sound
-- Increasing difficulty and a locally persisted best score
+- Meteor shooting, collectible orbs, shield power-ups, particle effects, and synthesized sound
+- Escalating waves with faster comet enemies and a locally persisted best score
+- Device-aware controls, safe-area support, automatic background pausing, and remembered sound settings
 - No accounts, tracking, backend, or external APIs
 
 ## Play
@@ -48,17 +49,41 @@ npm run preview
 
 The production bundle is written to `dist/`. The committed `vercel.json` also configures Vercel's build output and browser security headers.
 
+## Testing
+
+Install Chromium once for the responsive browser tests:
+
+```bash
+npx playwright install chromium
+```
+
+Then use the test command that matches your workflow:
+
+| Command | Checks |
+| --- | --- |
+| `npm test` | Gameplay rules, React state, controls, audio, persistence, and Three.js scene lifecycle |
+| `npm run test:coverage` | The unit/integration suite with enforced 100% per-file statement, branch, function, and line coverage |
+| `npm run test:e2e` | Builds the production bundle, then runs real Chromium smoke tests at desktop and touch/mobile viewports |
+| `npm run test:all` | Enforced coverage plus production-build browser tests |
+
+The HTML coverage report is written to `coverage/index.html`. Pull requests and pushes run the full suite plus `npm audit` through [the CI workflow](.github/workflows/ci.yml).
+
 ## Project structure
 
 ```text
-src/AstroDodger.jsx    Game state, input, audio, rendering, and UI
+src/AstroDodger.jsx    Game state, input, audio, and interface
+src/threeRenderer.js   Three.js scene, models, lighting, and rendering
+src/gameLogic.js       Pure collision, scoring, and progression rules
+src/*.test.{js,jsx}    Unit, integration, bootstrap, and renderer tests
 src/App.jsx            Application component
 src/main.jsx           React entry point
 src/styles/index.css   Tailwind layers and global sizing
+tests/e2e/             Desktop and mobile Chromium smoke tests
+playwright.config.js   Browser projects and preview-server configuration
 vercel.json            Vercel build and security-header configuration
 ```
 
-The animation loop keeps mutable game state in a React ref so each canvas frame can update without forcing a React render for every object. React state mirrors the score and screen modes used by the surrounding interface. The app sends no gameplay or personal data over the network.
+The animation loop keeps mutable game state in a React ref so each WebGL frame can update without forcing a React render for every object. Three.js synchronizes that state to low-poly meshes while React renders the accessible HUD and controls. The app sends no gameplay or personal data over the network.
 
 ## Contributing
 
@@ -66,7 +91,8 @@ Bug reports and focused pull requests are welcome. Before opening a pull request
 
 ```bash
 npm ci
-npm run build
+npx playwright install chromium
+npm run test:all
 npm audit
 ```
 
