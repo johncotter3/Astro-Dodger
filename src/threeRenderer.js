@@ -392,5 +392,6 @@ export class AstroThreeRenderer {
       else object.material?.dispose?.();
     });
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
   }
 }

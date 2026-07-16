@@ -5,15 +5,18 @@ import App from './App.jsx';
 import AstroDodger from './AstroDodger.jsx';
 
 const rendererHarness = vi.hoisted(() => ({
-  fail: false,
+  failConstructor: false,
+  failLoader: false,
+  deferred: false,
+  pending: [],
   instances: [],
   latestState: null,
 }));
 
-vi.mock('./threeRenderer.js', () => ({
-  AstroThreeRenderer: class MockThreeRenderer {
+vi.mock('./rendererLoader.js', () => {
+  class MockThreeRenderer {
     constructor(canvas, width, height) {
-      if (rendererHarness.fail) throw new Error('WebGL unavailable');
+      if (rendererHarness.failConstructor) throw new Error('WebGL unavailable');
       this.canvas = canvas;
       this.width = width;
       this.height = height;
@@ -21,8 +24,31 @@ vi.mock('./threeRenderer.js', () => ({
       this.dispose = vi.fn();
       rendererHarness.instances.push(this);
     }
-  },
-}));
+  }
+
+  return {
+    loadAstroRenderer: vi.fn(() => {
+      if (rendererHarness.failLoader) return Promise.reject(new Error('Chunk unavailable'));
+      if (rendererHarness.deferred) {
+        return new Promise((resolve) => rendererHarness.pending.push(() => resolve({ AstroThreeRenderer: MockThreeRenderer })));
+      }
+      return Promise.resolve({ AstroThreeRenderer: MockThreeRenderer });
+    }),
+  };
+});
+
+async function settleRenderer() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+async function renderReady(ui = <AstroDodger />) {
+  const result = render(ui);
+  await settleRenderer();
+  return result;
+}
 
 function installMatchMedia(matches = false) {
   const listeners = new Set();
@@ -111,7 +137,10 @@ function baseMeteor(state, overrides = {}) {
 
 describe('Astro Dodger UI and simulation', () => {
   beforeEach(() => {
-    rendererHarness.fail = false;
+    rendererHarness.failConstructor = false;
+    rendererHarness.failLoader = false;
+    rendererHarness.deferred = false;
+    rendererHarness.pending.length = 0;
     rendererHarness.instances.length = 0;
     rendererHarness.latestState = null;
     installMatchMedia(false);
@@ -123,10 +152,75 @@ describe('Astro Dodger UI and simulation', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
   });
 
-  it('renders the application shell, persisted score, and mute preference', () => {
+  it('paints the shell before loading Three.js, waits to run, and initializes at the latest dimensions', async () => {
+    rendererHarness.deferred = true;
+    const raf = installAnimationFrame();
+    render(<AstroDodger />);
+
+    const launchButton = screen.getByRole('button', { name: 'Calibrating volume' });
+    expect(launchButton).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('WEBGL // BOOT');
+    expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite');
+    expect(screen.getByLabelText('Astro Dodger 3D playfield').querySelector('canvas')).toHaveAttribute('aria-busy', 'true');
+    expect(rendererHarness.instances).toHaveLength(0);
+    expect(raf.callbacks.size).toBe(0);
+
+    // Keyboard launch attempts are ignored while the renderer chunk is pending.
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
+
+    Object.assign(window, { innerWidth: 390, innerHeight: 844 });
+    fireEvent(window, new Event('resize'));
+    await act(async () => {
+      rendererHarness.pending.shift()();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('button', { name: 'Launch run' })).toBeEnabled();
+    expect(screen.getByRole('status')).toHaveTextContent('WEBGL // LIVE');
+    expect(rendererHarness.instances).toHaveLength(1);
+    expect(rendererHarness.instances[0]).toMatchObject({ width: 366, height: 664 });
+    expect(raf.callbacks.size).toBe(1);
+  });
+
+  it('ignores a renderer chunk that resolves after unmount', async () => {
+    rendererHarness.deferred = true;
+    installAnimationFrame();
+    const { unmount } = render(<AstroDodger />);
+    unmount();
+
+    await act(async () => {
+      rendererHarness.pending.shift()();
+      await Promise.resolve();
+    });
+
+    expect(rendererHarness.instances).toHaveLength(0);
+  });
+
+  it('announces a renderer chunk failure and retries successfully from the action button', async () => {
+    rendererHarness.failLoader = true;
+    installAnimationFrame();
+    await renderReady();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('3D renderer unavailable');
+    expect(screen.getByRole('status')).toHaveTextContent('WEBGL // FAULT');
+    const retry = screen.getByRole('button', { name: 'Retry renderer' });
+    expect(retry).toBeEnabled();
+
+    rendererHarness.failLoader = false;
+    fireEvent.click(retry);
+    expect(screen.getByRole('button', { name: 'Calibrating volume' })).toBeDisabled();
+    await settleRenderer();
+
+    expect(screen.getByRole('status')).toHaveTextContent('WEBGL // LIVE');
+    expect(screen.getByRole('button', { name: 'Launch run' })).toBeEnabled();
+    expect(rendererHarness.instances).toHaveLength(1);
+  });
+
+  it('renders the application shell, persisted score, and mute preference', async () => {
     localStorage.setItem('astro-high', '321');
     const raf = installAnimationFrame();
-    render(<App />);
+    await renderReady(<App />);
     raf.step();
 
     expect(screen.getByRole('heading', { name: 'Astro Dodger' })).toBeVisible();
@@ -142,7 +236,7 @@ describe('Astro Dodger UI and simulation', () => {
     raf.step();
   });
 
-  it('stays usable when browser storage access is blocked', () => {
+  it('stays usable when browser storage access is blocked', async () => {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
     Object.defineProperty(globalThis, 'localStorage', {
       configurable: true,
@@ -151,7 +245,7 @@ describe('Astro Dodger UI and simulation', () => {
 
     try {
       const raf = installAnimationFrame();
-      expect(() => render(<AstroDodger />)).not.toThrow();
+      await expect(renderReady()).resolves.toBeDefined();
       raf.step();
       expect(screen.getByRole('heading', { name: 'Astro Dodger' })).toBeVisible();
       launch();
@@ -162,9 +256,9 @@ describe('Astro Dodger UI and simulation', () => {
     }
   });
 
-  it('launches with Enter, preserves a live run, and handles keyboard movement, pause, and edge-triggered boost', () => {
+  it('launches with Enter, preserves a live run, and handles keyboard movement, pause, and edge-triggered boost', async () => {
     const raf = installAnimationFrame();
-    render(<AstroDodger />);
+    await renderReady();
     fireEvent.keyDown(window, { key: 'p' });
     fireEvent.keyDown(window, { key: 'Enter' });
     raf.step();
@@ -208,9 +302,9 @@ describe('Astro Dodger UI and simulation', () => {
     fireEvent.keyUp(window, { key: 'D' });
   });
 
-  it('spawns both threat profiles, advances waves, scores survival, and culls expired entities', () => {
+  it('spawns both threat profiles, advances waves, scores survival, and culls expired entities', async () => {
     const raf = installAnimationFrame();
-    render(<AstroDodger />);
+    await renderReady();
     launch();
     raf.step(40);
     const state = rendererHarness.latestState;
@@ -256,9 +350,9 @@ describe('Astro Dodger UI and simulation', () => {
     expect(state.parts).toHaveLength(0);
   });
 
-  it('resolves pickups first, supports piercing fire, and tracks grazes, chains, shields, and run summary', () => {
+  it('resolves pickups first, supports piercing fire, and tracks grazes, chains, shields, and run summary', async () => {
     const raf = installAnimationFrame();
-    render(<AstroDodger />);
+    await renderReady();
     launch();
     raf.step();
     const state = rendererHarness.latestState;
@@ -343,9 +437,9 @@ describe('Astro Dodger UI and simulation', () => {
     expect(screen.getByRole('button', { name: 'Pause' })).toBeVisible();
   });
 
-  it('auto-fires, charges on hold, releases a piercing shot, and enforces weapon cooldown', () => {
+  it('auto-fires, charges on hold, releases a piercing shot, and enforces weapon cooldown', async () => {
     const raf = installAnimationFrame();
-    render(<AstroDodger />);
+    await renderReady();
     launch();
     raf.step();
     const state = rendererHarness.latestState;
@@ -379,9 +473,9 @@ describe('Astro Dodger UI and simulation', () => {
     expect(screen.getByText(/COOL/)).toBeVisible();
   });
 
-  it('spends directional boost cells, rejects empty boosts, recharges them, and parries during the protection window', () => {
+  it('spends directional boost cells, rejects empty boosts, recharges them, and parries during the protection window', async () => {
     const raf = installAnimationFrame();
-    render(<AstroDodger />);
+    await renderReady();
     launch();
     raf.step();
     const state = rendererHarness.latestState;
@@ -425,10 +519,10 @@ describe('Astro Dodger UI and simulation', () => {
     fireEvent.keyUp(window, { key: 'd' });
   });
 
-  it('shows and operates coarse-pointer controls, including cancellation paths', () => {
+  it('shows and operates coarse-pointer controls, including cancellation paths', async () => {
     const media = installMatchMedia(true);
     const raf = installAnimationFrame();
-    render(<AstroDodger />);
+    await renderReady();
     launch();
     raf.step();
 
@@ -475,11 +569,11 @@ describe('Astro Dodger UI and simulation', () => {
     expect(screen.queryByRole('button', { name: 'Move left' })).not.toBeInTheDocument();
   });
 
-  it('pauses a running game when hidden and rescales active entities on resize', () => {
+  it('pauses a running game when hidden and rescales active entities on resize', async () => {
     let hidden = false;
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
     const raf = installAnimationFrame();
-    render(<AstroDodger />);
+    await renderReady();
     launch();
     raf.step();
     const state = rendererHarness.latestState;
@@ -496,11 +590,12 @@ describe('Astro Dodger UI and simulation', () => {
     expect(screen.getAllByRole('button', { name: 'Resume' })).toHaveLength(2);
   });
 
-  it('initializes Web Audio lazily, tolerates failures, and cleans up on unmount', () => {
+  it('initializes Web Audio lazily, tolerates failures, and cleans up on unmount', async () => {
     vi.useFakeTimers();
     const raf = installAnimationFrame();
     const audio = installAudioContext();
-    const { unmount } = render(<AstroDodger />);
+    const { unmount } = await renderReady();
+    const renderer = rendererHarness.instances[0];
     launch();
     act(() => vi.runOnlyPendingTimers());
     raf.step();
@@ -510,21 +605,30 @@ describe('Astro Dodger UI and simulation', () => {
     expect(audio.gain.gain.exponentialRampToValueAtTime).toHaveBeenCalled();
     unmount();
     expect(audio.context.close).toHaveBeenCalled();
+    expect(renderer.dispose).toHaveBeenCalledTimes(1);
     expect(raf.callbacks.size).toBe(0);
     vi.useRealTimers();
 
     installMatchMedia(false);
     installAnimationFrame();
     installAudioContext({ throwOnCreate: true });
-    render(<AstroDodger />);
+    await renderReady();
     expect(() => launch()).not.toThrow();
   });
 
-  it('reports a renderer startup failure without crashing the interface', () => {
-    rendererHarness.fail = true;
+  it('reports a renderer startup failure and supports keyboard retry', async () => {
+    rendererHarness.failConstructor = true;
     installAnimationFrame();
-    render(<AstroDodger />);
+    await renderReady();
     expect(screen.getByRole('alert')).toHaveTextContent('3D renderer unavailable');
-    expect(screen.getByRole('button', { name: 'Launch run' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Retry renderer' })).toBeEnabled();
+
+    rendererHarness.failConstructor = false;
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(screen.getByRole('button', { name: 'Calibrating volume' })).toBeDisabled();
+    await settleRenderer();
+
+    expect(screen.getByRole('button', { name: 'Launch run' })).toBeEnabled();
+    expect(rendererHarness.instances).toHaveLength(1);
   });
 });

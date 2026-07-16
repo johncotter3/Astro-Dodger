@@ -18,7 +18,7 @@ import {
   tryBoost,
   waveForTime,
 } from "./gameLogic.js";
-import { AstroThreeRenderer } from "./threeRenderer.js";
+import { loadAstroRenderer } from "./rendererLoader.js";
 
 // Astro Dodger — solo 3D arcade web app with procedural graphics and sound.
 // Controls: ⬅️ ➡️ move, ⬆️ boost, hold Space to charge, P pause. Mobile: on‑screen buttons.
@@ -34,6 +34,12 @@ const MELODY = {
   hit: [220, 180, 140],
   start: [523, 659, 784],
   over: [392, 349, 330, 262],
+};
+
+const RENDERER_COPY = {
+  loading: { status: "BOOT", action: "Calibrating volume" },
+  ready: { status: "LIVE", action: "Launch run" },
+  failed: { status: "FAULT", action: "Retry renderer" },
 };
 
 const createInputState = () => ({
@@ -124,7 +130,8 @@ function Game() {
   const [high, setHigh] = useState(() => safeStoredNumber(storage, "astro-high"));
   const [gameOver, setGameOver] = useState(false);
   const [muted, setMuted] = useState(() => safeStoredBoolean(storage, "astro-muted"));
-  const [rendererFailed, setRendererFailed] = useState(false);
+  const [rendererStatus, setRendererStatus] = useState("loading");
+  const [rendererAttempt, setRendererAttempt] = useState(0);
   const [coarsePointer, setCoarsePointer] = useState(false);
   const [wave, setWave] = useState(1);
   const [combatHud, setCombatHud] = useState(() => combatSnapshot(createRunState(800, 500, 0)));
@@ -184,6 +191,35 @@ function Game() {
 
   useEffect(() => { mutedRef.current = muted; }, [muted]);
 
+  // Three.js is intentionally outside the entry bundle. The shell paints first,
+  // then the full renderer comes online without letting an unseen run advance.
+  useEffect(() => {
+    let cancelled = false;
+    const initializeRenderer = async () => {
+      const rendererModule = await loadAstroRenderer().catch(() => null);
+      if (cancelled) return;
+      if (!rendererModule) {
+        setRendererStatus("failed");
+        return;
+      }
+
+      try {
+        const dimensions = dimensionsRef.current;
+        rendererRef.current = new rendererModule.AstroThreeRenderer(
+          canvasRef.current,
+          dimensions.width,
+          dimensions.height,
+        );
+        setRendererStatus("ready");
+      } catch {
+        setRendererStatus("failed");
+      }
+    };
+
+    initializeRenderer();
+    return () => { cancelled = true; };
+  }, [rendererAttempt]);
+
   // Audio (initialized on first gesture)
   const beep = (freq = 440, duration = 0.08, type = "sine", gain = 0.03) => {
     if (mutedRef.current) return;
@@ -223,7 +259,9 @@ function Game() {
       }
       if (e.key === " ") keys.current.specialHeld = true;
       if (e.key === "p" || e.key === "P") togglePause();
-      if (e.key === "Enter" && (!running || gameOver)) start();
+      if (e.key === "Enter" && (!running || gameOver)) {
+        if (rendererStatus === "failed") retryRenderer(); else start();
+      }
     };
     const up = (e) => {
       if (["ArrowLeft", "ArrowRight", "ArrowUp", " "].includes(e.key)) e.preventDefault();
@@ -237,7 +275,7 @@ function Game() {
     };
     window.addEventListener("keydown", down); window.addEventListener("keyup", up);
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
-  }, [gameOver, running, width, height]);
+  }, [rendererStatus, gameOver, running, width, height]);
 
   useEffect(() => {
     const releaseInputs = () => { keys.current = createInputState(); stateRef.current.player.specialCharge = 0; };
@@ -248,7 +286,13 @@ function Game() {
   }, [running, gameOver]);
 
   // Start/restart
+  const retryRenderer = () => {
+    setRendererStatus("loading");
+    setRendererAttempt((attempt) => attempt + 1);
+  };
+
   const start = () => {
+    if (rendererStatus !== "ready") return;
     const best = safeStoredNumber(storage, "astro-high");
     const nextRun = createRunState(width, height, best);
     keys.current = createInputState();
@@ -261,15 +305,7 @@ function Game() {
 
   // Loop
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!rendererRef.current) {
-      try {
-        rendererRef.current = new AstroThreeRenderer(canvas, width, height);
-      } catch {
-        setRendererFailed(true);
-        return;
-      }
-    }
+    if (rendererStatus !== "ready") return;
     let last = performance.now();
     const loop = (now) => {
       const dt = Math.min(0.033, Math.max(0, (now - last)/1000)); last = now;
@@ -279,7 +315,7 @@ function Game() {
     };
     rafRef.current = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [running, paused, gameOver, width, height]);
+  }, [rendererStatus, running, paused, gameOver, width, height]);
 
   useEffect(() => () => {
     timeoutRefs.current.forEach(clearTimeout);
@@ -465,12 +501,12 @@ function Game() {
 
         <section className="instrument-frame" style={{ aspectRatio: `${width} / ${height}` }} aria-label="Astro Dodger 3D playfield">
           <div className="frame-index frame-index--left">XJ-19 / FLIGHT VOLUME</div>
-          <div className="frame-index frame-index--right">WEBGL // LIVE</div>
-          <canvas ref={canvasRef} width={width} height={height} className="game-canvas" />
+          <div className="frame-index frame-index--right" role="status" aria-live="polite">WEBGL // {RENDERER_COPY[rendererStatus].status}</div>
+          <canvas ref={canvasRef} width={width} height={height} className="game-canvas" aria-busy={rendererStatus === "loading"} />
           <div className="screen-wash" aria-hidden="true" />
           <div className="reticle" aria-hidden="true"><span /><span /></div>
 
-          {rendererFailed && <div className="renderer-alert" role="alert">3D renderer unavailable. Enable WebGL and reload.</div>}
+          {rendererStatus === "failed" && <div className="renderer-alert" role="alert">3D renderer unavailable. Retry, or enable WebGL and reload.</div>}
 
           <div className="flight-hud" aria-label="Run status">
             <div><span>Score</span><strong>{String(score).padStart(6, "0")}</strong></div>
@@ -515,7 +551,9 @@ function Game() {
               <div className="boot-sequence"><span>NAV</span><span>WEAPONS</span><span>SHIELD</span></div>
               <p>Debris corridor 7 // approach vector unstable</p>
               <h2>Stay in the lane.<br />Break what won&apos;t move.</h2>
-              <button type="button" className="launch-key" onClick={start}><Play size={18} fill="currentColor" /> Launch run</button>
+              <button type="button" className="launch-key" onClick={rendererStatus === "failed" ? retryRenderer : start} disabled={rendererStatus === "loading"}>
+                <Play size={18} fill="currentColor" /> {RENDERER_COPY[rendererStatus].action}
+              </button>
               <small>{coarsePointer ? "Auto-fire armed · hold Charge · tap Boost" : "A/D steer · W boost · hold Space to charge · P pause"}</small>
             </div>
           )}

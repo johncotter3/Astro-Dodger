@@ -5,6 +5,8 @@ test('mobile touch deck stays playable in portrait and landscape', async ({ page
   const errors = captureRuntimeErrors(page);
   await page.goto('/');
 
+  await expect(page.getByText('WEBGL // LIVE', { exact: true })).toBeVisible();
+  await waitForAnimationFrames(page);
   await expect(page.getByText(/Auto-fire armed/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Move left' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Move right' })).toBeVisible();

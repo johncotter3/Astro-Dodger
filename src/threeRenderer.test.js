@@ -15,6 +15,7 @@ vi.mock('three', async (importOriginal) => {
       this.setSize = vi.fn();
       this.render = vi.fn();
       this.dispose = vi.fn();
+      this.forceContextLoss = vi.fn();
       this.shadowMap = {};
       webglHarness.instances.push(this);
     }
@@ -243,5 +244,6 @@ describe('AstroThreeRenderer', () => {
     expect(arrayGeometryDispose).toHaveBeenCalledOnce();
     arrayMaterialDisposes.forEach((dispose) => expect(dispose).toHaveBeenCalledOnce());
     expect(webglHarness.instances[0].dispose).toHaveBeenCalledOnce();
+    expect(webglHarness.instances[0].forceContextLoss).toHaveBeenCalledOnce();
   });
 });

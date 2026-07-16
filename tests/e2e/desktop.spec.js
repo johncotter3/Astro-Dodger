@@ -7,6 +7,8 @@ test('desktop flight flow renders, responds to controls, and persists preference
 
   await expect(page).toHaveTitle(/Astro Dodger/);
   await expect(page.getByRole('heading', { name: 'Astro Dodger' })).toBeVisible();
+  await expect(page.getByText('WEBGL // LIVE', { exact: true })).toBeVisible();
+  await waitForAnimationFrames(page);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.locator('canvas')).toHaveJSProperty('width', 920);
   await expect(page.locator('canvas')).toHaveJSProperty('height', 640);
@@ -45,6 +47,8 @@ test('desktop flight flow renders, responds to controls, and persists preference
   await page.getByRole('button', { name: 'Mute sound' }).click();
   await expect(page.getByRole('button', { name: 'Turn sound on' })).toContainText('SND / OFF');
   await page.reload();
+  await expect(page.getByText('WEBGL // LIVE', { exact: true })).toBeVisible();
+  await waitForAnimationFrames(page);
   await expect(page.getByRole('button', { name: 'Turn sound on' })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect(errors).toEqual([]);

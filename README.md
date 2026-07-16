@@ -13,6 +13,7 @@ A fast, browser-based 3D arcade game built with React, Three.js, WebGL, and Web 
 - Graze, kill, and orb chains that raise the live score multiplier
 - Collectible orbs, shield power-ups, layered 3D combat effects, and synthesized sound
 - Escalating waves with faster comet enemies and a locally persisted best score
+- Two-stage startup that paints the mission console before loading the 3D renderer
 - Device-aware controls, safe-area support, automatic background pausing, and remembered sound settings
 - No accounts, tracking, backend, or external APIs
 
@@ -76,6 +77,7 @@ The HTML coverage report is written to `coverage/index.html`. Pull requests and 
 
 ```text
 src/AstroDodger.jsx    Game state, input, audio, and interface
+src/rendererLoader.js  Asynchronous boundary for the Three.js renderer chunk
 src/threeRenderer.js   Three.js scene, models, lighting, and rendering
 src/gameLogic.js       Pure collision, combat, scoring, and progression rules
 src/*.test.{js,jsx}    Unit, integration, bootstrap, and renderer tests
@@ -87,7 +89,7 @@ playwright.config.js   Browser projects and preview-server configuration
 vercel.json            Vercel build and security-header configuration
 ```
 
-The animation loop keeps mutable game state in a React ref so each WebGL frame can update without forcing a React render for every object. Three.js synchronizes that state to low-poly meshes while React renders the accessible HUD and controls. The app sends no gameplay or personal data over the network.
+The animation loop keeps mutable game state in a React ref so each WebGL frame can update without forcing a React render for every object. React paints the mission console first, then loads Three.js as a separate production chunk and brings the flight volume online. Three.js synchronizes the same state to low-poly meshes while React renders the accessible HUD and controls. The app sends no gameplay or personal data over the network.
 
 ## Contributing
 
