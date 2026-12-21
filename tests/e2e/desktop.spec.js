@@ -6,16 +6,20 @@ test('desktop flight flow renders, responds to controls, and persists preference
   await page.goto('/');
 
   await expect(page).toHaveTitle(/Astro Dodger/);
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://johncotter.io/astro-dodger/');
   await expect(page.getByRole('heading', { name: 'Astro Dodger' })).toBeVisible();
   await expect(page.getByText('WEBGL // LIVE', { exact: true })).toBeVisible();
   await waitForAnimationFrames(page);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.locator('canvas')).toHaveJSProperty('width', 920);
   await expect(page.locator('canvas')).toHaveJSProperty('height', 640);
-  const frame = await readWebGlSignal(page.locator('canvas'));
-  expect(frame.available).toBe(true);
-  expect(frame.opaqueSamples).toBeGreaterThan(1_000);
-  expect(frame.brightnessRange).toBeGreaterThan(20);
+  // A software WebGL context may clear the buffer before a single frame read.
+  await expect(async () => {
+    const frame = await readWebGlSignal(page.locator('canvas'));
+    expect(frame.available).toBe(true);
+    expect(frame.opaqueSamples).toBeGreaterThan(1_000);
+    expect(frame.brightnessRange).toBeGreaterThan(20);
+  }).toPass({ timeout: 5000 });
   expect(errors).toEqual([]);
 
   await page.keyboard.press('Enter');
@@ -39,8 +43,8 @@ test('desktop flight flow renders, responds to controls, and persists preference
   await page.keyboard.up('Space');
   await page.keyboard.up('ArrowRight');
   await waitForAnimationFrames(page);
-  const cooldown = Number(await page.getByRole('progressbar', { name: 'Overcharge weapon' }).getAttribute('aria-valuenow'));
-  expect(cooldown).toBeLessThan(100);
+  const meter = page.getByRole('progressbar', { name: 'Overcharge weapon' });
+  await expect.poll(async () => Number((await meter.getAttribute('aria-valuenow')) ?? NaN)).toBeLessThan(100);
   await page.waitForTimeout(1_300);
   expect(errors).toEqual([]);
 
